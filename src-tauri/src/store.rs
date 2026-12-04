@@ -22,11 +22,20 @@ pub fn config_path(app: &AppHandle) -> PathBuf {
 
 pub fn load(app: &AppHandle) -> AppConfig {
     let path = config_path(app);
+    log::info!("正在加载配置: {}", path.display());
     // 按字节读取：编辑器加的 UTF-8 BOM、个别非法字节都能在这里救回来，
     // 用 read_to_string 的话这些情况会直接变成「读取失败」。
     match fs::read(&path) {
         Ok(bytes) => match parse_config(&bytes) {
-            Ok(cfg) => cfg,
+            Ok(cfg) => {
+                log::info!(
+                    "配置加载成功: {} 台主机, {} 个分组, {} 个代理",
+                    cfg.servers.len(),
+                    cfg.groups.len(),
+                    cfg.proxies.len()
+                );
+                cfg
+            }
             Err(e) => {
                 log::error!("配置文件解析失败: {e}");
                 // 解析失败绝不能直接丢弃：下一次 save 会用默认配置把原文件整份覆盖，
@@ -36,6 +45,7 @@ pub fn load(app: &AppHandle) -> AppConfig {
             }
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            log::warn!("配置文件不存在，按全新安装初始化: {}", path.display());
             // 真正的「首次启动」才写默认配置
             let cfg = AppConfig::default();
             let _ = save(app, &cfg);

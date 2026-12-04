@@ -17,11 +17,13 @@ import { observeTermContainer } from './term.js';
 
 async function boot() {
   // 1. 配置
+  let configLoadError = null;
   try {
     const cfg = await invoke('store_load');
     loadConfig(cfg);
   } catch (e) {
-    console.warn('配置加载失败，使用默认', e);
+    configLoadError = e;
+    console.error('配置加载失败，使用默认', e);
   }
   // 全新安装保持空白：不预置任何主机、分组、代理或快捷命令
 
@@ -49,7 +51,10 @@ async function boot() {
 
   // 3. 启动后动作
   setTimeout(() => positionGlider(), 60);
-  if (IN_TAURI) {
+  if (configLoadError) {
+    const detail = typeof configLoadError === 'string' ? configLoadError : (configLoadError?.message || '未知错误');
+    toast(`配置加载失败：${detail}。为避免覆盖数据，请先检查日志，不要直接新建主机。`, 'warn', 12000);
+  } else if (IN_TAURI) {
     toast('欢迎使用 LinkConsole · 在左侧新建主机开始', 'ok', 3400);
   } else {
     toast('浏览器预览模式 · 界面可交互，不连接真实主机', 'warn', 3800);

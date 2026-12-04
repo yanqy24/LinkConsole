@@ -53,6 +53,12 @@ export async function settingsModal() {
     `<span id="setHistBar">${switchHTML(s.showHistoryBar !== false)}</span></div>` +
     '</div>' +
 
+    /* 会话 */
+    '<div class="sec"><div class="sec-title">会话</div>' +
+    '<div class="row"><div class="r-label"><div class="r-title">显示会话卡片预览</div><div class="r-desc">在工作台模式的会话卡片中显示最新命令与输出；关闭后卡片更紧凑</div></div>' +
+    `<span id="setSessionPreview">${switchHTML(s.showSessionPreview !== false)}</span></div>` +
+    '</div>' +
+
     /* 多控 */
     '<div class="sec"><div class="sec-title">多控</div>' +
     '<div class="row"><div class="r-label"><div class="r-title">输出前缀</div><div class="r-desc">聚合输出中每行前面的服务器标识</div></div>' +
@@ -114,13 +120,14 @@ export async function settingsModal() {
   q('#setBuf').addEventListener('change', async (e) => { state.settings.bufferLines = +e.target.value; await persist(); applyTheme(); });
 
   // 开关：默认值为 true，因此按「是否显式为 false」取反，避免 undefined 被当成关闭
-  const toggleSwitch = (sel, key) => {
+  const toggleSwitch = (sel, key, after) => {
     q(sel).addEventListener('click', async () => {
       const on = state.settings[key] !== false;
       state.settings[key] = !on;
       q(sel).innerHTML = switchHTML(state.settings[key]);
       await persist();
       renderPalette();
+      if (after) after();
     });
   };
   toggleSwitch('#setAutoReconnect', 'autoReconnect');
@@ -128,6 +135,9 @@ export async function settingsModal() {
   toggleSwitch('#setReconnectHint', 'reconnectHint');
   toggleSwitch('#setQuickBar', 'showQuickBar');
   toggleSwitch('#setHistBar', 'showHistoryBar');
+  toggleSwitch('#setSessionPreview', 'showSessionPreview', () => {
+    import('./sessions.js').then((m) => m.renderSessionList());
+  });
   seg('#setPrefixSeg', async (v) => { state.settings.prefixMode = v; await persist(); document.dispatchEvent(new CustomEvent('lc-view-changed')); });
   q('#setGuard').addEventListener('click', async () => {
     state.settings.multiGuard = state.settings.multiGuard === false;

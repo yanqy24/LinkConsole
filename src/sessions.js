@@ -504,6 +504,12 @@ export function refreshSessionCards() {
     if (sub) {
       sub.textContent = `${s.ip} · ${statusText(s)}`;
     }
+    const group = card.querySelector('.sess-group');
+    if (group) {
+      const g = getServer(s.serverId)?.group || '未分组';
+      group.textContent = g;
+      group.title = '所属分组：' + g;
+    }
     if (s.pv && s.pv.dirty) paintPreview(s);
   });
   $('#sessionsCount').textContent = String(state.sessions.length);
@@ -603,18 +609,24 @@ export function renderSessionList() {
   $('#sessionsCount').textContent = String(state.sessions.length);
   list.innerHTML = '';
   state.sessions.forEach((s) => {
-    const card = h('div', `sess-card${s.id === state.activeId ? ' active' : ''}${s.status === 'open' ? ' is-live' : ''}`);
-    const thumb = h('div', 'sess-thumb');
-    const pv = h('div', 'pv');
-    pv.innerHTML =
-      '<div class="pv-cmd"><span class="pv-chev">$</span><span class="pv-cmd-t"></span></div>' +
-      '<div class="pv-out"></div>';
-    thumb.appendChild(pv);
+    const showPreview = state.settings.showSessionPreview !== false;
+    const card = h('div', `sess-card${s.id === state.activeId ? ' active' : ''}${s.status === 'open' ? ' is-live' : ''}${showPreview ? '' : ' no-preview'}`);
+    let pv = null;
+    if (showPreview) {
+      const thumb = h('div', 'sess-thumb');
+      pv = h('div', 'pv');
+      pv.innerHTML =
+        '<div class="pv-cmd"><span class="pv-chev">$</span><span class="pv-cmd-t"></span></div>' +
+        '<div class="pv-out"></div>';
+      thumb.appendChild(pv);
+      card.appendChild(thumb);
+    }
     const unread = s.unread ? '<span class="unread" data-tip="有新输出"></span>' : '';
-    card.appendChild(thumb);
+    const group = getServer(s.serverId)?.group || '未分组';
     const meta = h('div', 'sess-meta');
     meta.innerHTML =
-      `<div class="sess-meta-1"><span class="sess-name">${esc(s.name)} <i>[${s.index}]</i>${unread}</span>` +
+      `<div class="sess-meta-1"><div class="sess-name-line"><span class="sess-name">${esc(s.name)} <i>[${s.index}]</i>${unread}</span>` +
+      `<span class="sess-group" title="所属分组：${esc(group)}">${esc(group)}</span></div>` +
       `<span class="sess-sub">${esc(s.ip)} · ${esc(statusText(s))}</span></div>` +
       `<button class="mini-btn sess-close" data-tip="断开并关闭"><svg viewBox="0 0 24 24" fill="none"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>`;
     card.appendChild(meta);

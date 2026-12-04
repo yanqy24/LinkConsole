@@ -1,15 +1,15 @@
 @echo off
 setlocal EnableExtensions
-chcp 65001 >nul
-title LinkConsole æ„å»ºä¸è¿è¡Œ
+chcp 936 >nul
+title LinkConsole ¹¹½¨ÓëÔËĞĞ
 
 rem ============================================================
-rem  LinkConsole â€” è‡ªåŠ¨æ‰“åŒ…å¹¶è¿è¡Œ (Rust + Tauri 2)
-rem  ç”¨æ³•:
-rem    build-and-run.bat          æ„å»ºå‘å¸ƒç‰ˆå¹¶å¯åŠ¨ exe
-rem    build-and-run.bat dev      å¼€å‘æ¨¡å¼ï¼ˆçƒ­é‡è½½ï¼Œè°ƒè¯•ç”¨ï¼‰
-rem    build-and-run.bat run      ä¸é‡æ–°æ„å»ºï¼Œç›´æ¥è¿è¡Œå·²æ„å»ºçš„ exe
-rem    build-and-run.bat clean    æ¸…ç†æ„å»ºäº§ç‰©
+rem  LinkConsole ¡ª ×Ô¶¯´ò°ü²¢ÔËĞĞ (Rust + Tauri 2)
+rem  ÓÃ·¨:
+rem    build-and-run.bat          ¹¹½¨·¢²¼°æ²¢Æô¶¯ exe
+rem    build-and-run.bat dev      ¿ª·¢Ä£Ê½£¨ÈÈÖØÔØ£¬µ÷ÊÔÓÃ£©
+rem    build-and-run.bat run      ²»ÖØĞÂ¹¹½¨£¬Ö±½ÓÔËĞĞÒÑ¹¹½¨µÄ exe
+rem    build-and-run.bat clean    ÇåÀí¹¹½¨²úÎï
 rem ============================================================
 
 set "ROOT=%~dp0"
@@ -24,14 +24,14 @@ echo    LinkConsole  build-and-run  [%MODE%]
 echo  ============================================
 echo.
 
-rem ---------- ç¯å¢ƒæ£€æŸ¥ ----------
-where node >nul 2>nul || (echo [é”™è¯¯] æœªæ£€æµ‹åˆ° Node.jsï¼Œè¯·å…ˆå®‰è£… Node.js 18+ & goto :fail)
-where cargo >nul 2>nul || (echo [é”™è¯¯] æœªæ£€æµ‹åˆ° Rust/cargoï¼Œè¯·å…ˆå®‰è£… rustupï¼ˆMSVC å·¥å…·é“¾ï¼‰ & goto :fail)
-where npm  >nul 2>nul || (echo [é”™è¯¯] æœªæ£€æµ‹åˆ° npm & goto :fail)
+rem ---------- »·¾³¼ì²é ----------
+where node >nul 2>nul || (echo [´íÎó] Î´¼ì²âµ½ Node.js£¬ÇëÏÈ°²×° Node.js 18+ & goto :fail)
+where cargo >nul 2>nul || (echo [´íÎó] Î´¼ì²âµ½ Rust/cargo£¬ÇëÏÈ°²×° rustup£¨MSVC ¹¤¾ßÁ´£© & goto :fail)
+where npm  >nul 2>nul || (echo [´íÎó] Î´¼ì²âµ½ npm & goto :fail)
 
 for /f "delims=" %%v in ('node --version') do set "NODE_VER=%%v"
 for /f "delims=" %%v in ('cargo --version') do set "CARGO_VER=%%v"
-echo  [ç¯å¢ƒ] Node %NODE_VER% ^| %CARGO_VER%
+echo  [»·¾³] Node %NODE_VER% ^| %CARGO_VER%
 echo.
 
 if /i "%MODE%"=="clean" goto :clean
@@ -40,69 +40,69 @@ if /i "%MODE%"=="dev"   goto :dev
 goto :build
 
 :build
-rem ---------- 1. ç”Ÿæˆå›¾æ ‡ï¼ˆå¦‚ç¼ºå¤±ï¼‰ ----------
+rem ---------- 1. Éú³ÉÍ¼±ê£¨ÈçÈ±Ê§£© ----------
 if not exist "src-tauri\icons\icon.ico" (
-  echo  [1/4] ç”Ÿæˆåº”ç”¨å›¾æ ‡...
+  echo  [1/4] Éú³ÉÓ¦ÓÃÍ¼±ê...
   call node tools\gen-icons.js || goto :fail
 ) else (
-  echo  [1/4] åº”ç”¨å›¾æ ‡å·²å°±ç»ª
+  echo  [1/4] Ó¦ÓÃÍ¼±êÒÑ¾ÍĞ÷
 )
 
-rem ---------- 2. å®‰è£…å‰ç«¯ä¾èµ– ----------
+rem ---------- 2. °²×°Ç°¶ËÒÀÀµ ----------
 if not exist "node_modules" (
-  echo  [2/4] å®‰è£…å‰ç«¯ä¾èµ–ï¼ˆé¦–æ¬¡è¾ƒæ…¢ï¼‰...
+  echo  [2/4] °²×°Ç°¶ËÒÀÀµ£¨Ê×´Î½ÏÂı£©...
   call npm install || goto :fail
 ) else (
-  echo  [2/4] å‰ç«¯ä¾èµ–å·²å°±ç»ª
+  echo  [2/4] Ç°¶ËÒÀÀµÒÑ¾ÍĞ÷
 )
 
-rem ---------- 3. æ‰“åŒ…ï¼ˆå‰ç«¯ + Rustï¼Œç”Ÿæˆ exe ä¸å®‰è£…åŒ…ï¼‰ ----------
-echo  [3/4] æ­£åœ¨æ‰“åŒ…ï¼ˆé¦–æ¬¡ç¼–è¯‘ Rust ä¾èµ–çº¦éœ€æ•°åˆ†é’Ÿï¼Œè¯·è€å¿ƒç­‰å¾…ï¼‰...
+rem ---------- 3. ´ò°ü£¨Ç°¶Ë + Rust£¬Éú³É exe Óë°²×°°ü£© ----------
+echo  [3/4] ÕıÔÚ´ò°ü£¨Ê×´Î±àÒë Rust ÒÀÀµÔ¼ĞèÊı·ÖÖÓ£¬ÇëÄÍĞÄµÈ´ı£©...
 call npm run tauri build
 if errorlevel 1 goto :fail
 
 set "EXE=%ROOT%src-tauri\target\release\linkconsole.exe"
 if not exist "%EXE%" (
-  echo  [é”™è¯¯] æœªæ‰¾åˆ°äº§ç‰© %EXE%
+  echo  [´íÎó] Î´ÕÒµ½²úÎï %EXE%
   goto :fail
 )
 
-echo  [4/4] æ„å»ºå®Œæˆï¼š
-echo         ç¨‹åº:  src-tauri\target\release\linkconsole.exe
-for %%f in ("%EXE%") do echo         å¤§å°:  %%~zf bytes
+echo  [4/4] ¹¹½¨Íê³É£º
+echo         ³ÌĞò:  src-tauri\target\release\linkconsole.exe
+for %%f in ("%EXE%") do echo         ´óĞ¡:  %%~zf bytes
 if exist "%ROOT%src-tauri\target\release\bundle\nsis\" (
-  echo         å®‰è£…åŒ…: src-tauri\target\release\bundle\nsis\*.exe
+  echo         °²×°°ü: src-tauri\target\release\bundle\nsis\*.exe
 )
 
 :run
 if not exist "%ROOT%src-tauri\target\release\linkconsole.exe" (
-  echo  [é”™è¯¯] å°šæœªæ„å»ºï¼Œè¯·å…ˆè¿è¡Œ build-and-run.bat
+  echo  [´íÎó] ÉĞÎ´¹¹½¨£¬ÇëÏÈÔËĞĞ build-and-run.bat
   goto :fail
 )
 echo.
-echo  æ­£åœ¨å¯åŠ¨ LinkConsole ...
+echo  ÕıÔÚÆô¶¯ LinkConsole ...
 start "" "%ROOT%src-tauri\target\release\linkconsole.exe"
-echo  å·²å¯åŠ¨ã€‚å¯å…³é—­æœ¬çª—å£ï¼ˆç¨‹åºç‹¬ç«‹è¿è¡Œï¼‰ã€‚
+echo  ÒÑÆô¶¯¡£¿É¹Ø±Õ±¾´°¿Ú£¨³ÌĞò¶ÀÁ¢ÔËĞĞ£©¡£
 exit /b 0
 
 :dev
-echo  ä»¥å¼€å‘æ¨¡å¼å¯åŠ¨ï¼ˆVite çƒ­é‡è½½ + Tauri çª—å£ï¼ŒCtrl+C é€€å‡ºï¼‰...
+echo  ÒÔ¿ª·¢Ä£Ê½Æô¶¯£¨Vite ÈÈÖØÔØ + Tauri ´°¿Ú£¬Ctrl+C ÍË³ö£©...
 call npm run tauri dev
 exit /b %errorlevel%
 
 :clean
-echo  æ¸…ç†æ„å»ºäº§ç‰©...
+echo  ÇåÀí¹¹½¨²úÎï...
 if exist "dist" rmdir /s /q "dist"
 if exist "src-tauri\target" rmdir /s /q "src-tauri\target"
-echo  å·²æ¸…ç†ã€‚
+echo  ÒÑÇåÀí¡£
 exit /b 0
 
 :fail
 echo.
-echo  ================= æ„å»ºå¤±è´¥ =================
-echo  è¯·æ£€æŸ¥ä¸Šæ–¹é”™è¯¯ä¿¡æ¯ã€‚å¸¸è§åŸå› ï¼š
-echo   - æœªå®‰è£… Visual Studio C++ ç”Ÿæˆå·¥å…·ï¼ˆMSVCï¼‰
-echo   - æœªå®‰è£… Rustï¼ˆrustupï¼Œé€‰æ‹© windows-msvc å·¥å…·é“¾ï¼‰
-echo   - æœªå®‰è£… Node.js 18+
+echo  ================= ¹¹½¨Ê§°Ü =================
+echo  Çë¼ì²éÉÏ·½´íÎóĞÅÏ¢¡£³£¼ûÔ­Òò£º
+echo   - Î´°²×° Visual Studio C++ Éú³É¹¤¾ß£¨MSVC£©
+echo   - Î´°²×° Rust£¨rustup£¬Ñ¡Ôñ windows-msvc ¹¤¾ßÁ´£©
+echo   - Î´°²×° Node.js 18+
 echo  ============================================
 exit /b 1

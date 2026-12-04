@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS = {
   multiGuard: true,     // 多控拦截不适合广播的命令（全屏/二次交互/输出不稳定）
   showQuickBar: true,   // 底部快捷命令栏
   showHistoryBar: true, // 底部历史命令栏
+  showSessionPreview: true, // 工作台会话卡片预览窗
   autoReconnect: true,  // 断线后自动重连
   restoreCwd: true,     // 重连后恢复原工作目录
   reconnectHint: true,  // 重连后探测 tmux / screen 并给出 attach 提示
@@ -90,7 +91,7 @@ function sanitizeSettings(raw) {
   s.theme = s.theme === 'light' ? 'light' : 'dark';
   s.prefixMode = s.prefixMode === 'ip' ? 'ip' : 'name';
   s.material = ['auto', 'acrylic', 'solid'].includes(s.material) ? s.material : 'auto';
-  for (const k of ['pure', 'multiGuard', 'showQuickBar', 'showHistoryBar',
+  for (const k of ['pure', 'multiGuard', 'showQuickBar', 'showHistoryBar', 'showSessionPreview',
     'autoReconnect', 'restoreCwd', 'reconnectHint']) {
     s[k] = typeof s[k] === 'boolean' ? s[k] : DEFAULT_SETTINGS[k];
   }

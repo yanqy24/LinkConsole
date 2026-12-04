@@ -44,6 +44,7 @@ export function toggleFiles() {
 
 function closeFiles() {
   const p = $('#filePanel');
+  if (crumbEditing) exitCrumbEdit();
   p.classList.remove('open');
   // 清掉拖拽写入的内联宽度，否则 width:0 的收起过渡会被内联样式压住
   p.style.width = '';
@@ -129,6 +130,87 @@ async function load(path, hop = 0) {
 }
 
 let loadSeq = 0;
+// 面包屑编辑态：点击空白处后显示路径输入框，load/render 不重建该输入框。
+let crumbEditing = false;
+
+/** 规范化用户输入的目录地址：支持绝对路径、相对路径、. 与 ..。 */
+function normalizeDirPath(raw, base) {
+  const s = String(raw || '').trim();
+  if (!s) return base || '/';
+  const segs = (s.startsWith('/') ? s : (base || '/') + '/' + s).split('/');
+  const out = [];
+  for (const seg of segs) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') { out.pop(); continue; }
+    out.push(seg);
+  }
+  return '/' + out.join('/');
+}
+
+/** 渲染可点击的面包屑层级 + 右侧可点击空白。 */
+function renderCrumb() {
+  const crumb = $('#fpCrumb');
+  if (crumbEditing) return; // 编辑态保留输入框，避免异步重绘打断输入
+  crumb.innerHTML = '';
+  const parts = state.files.path.split('/').filter(Boolean);
+  const mkCrumb = (label, path) => {
+    const b = h('button', '', esc(label));
+    b.type = 'button';
+    b.title = '跳转到 ' + path;
+    b.addEventListener('click', () => load(path || '/'));
+    return b;
+  };
+  crumb.appendChild(mkCrumb('/', '/'));
+  let acc = '';
+  parts.forEach((p) => {
+    acc += '/' + p;
+    crumb.appendChild(h('span', 'sep', '›'));
+    crumb.appendChild(mkCrumb(p, acc));
+  });
+  crumb.appendChild(h('div', 'fp-crumb-space'));
+}
+
+/** 点击面包屑空白处：切换为地址输入框，默认全选便于复制。 */
+function enterCrumbEdit() {
+  if (crumbEditing) return;
+  const crumb = $('#fpCrumb');
+  crumbEditing = true;
+  crumb.classList.add('editing');
+  crumb.innerHTML = '';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'fp-crumb-input';
+  input.value = state.files.path || '/';
+  input.spellcheck = false;
+  input.setAttribute('aria-label', '目录路径');
+  crumb.appendChild(input);
+  input.focus();
+  input.select();
+  input.scrollLeft = 0; // 新插入的 input 可能默认滚动到末尾，强制从路径开头显示
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const next = normalizeDirPath(input.value, state.files.path);
+      crumbEditing = false;
+      crumb.classList.remove('editing');
+      load(next);
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      exitCrumbEdit();
+    }
+  });
+  input.addEventListener('blur', () => {
+    if (crumbEditing) exitCrumbEdit();
+  });
+}
+
+/** 取消编辑或跳转失败时恢复面包屑显示。 */
+function exitCrumbEdit() {
+  crumbEditing = false;
+  const crumb = $('#fpCrumb');
+  crumb.classList.remove('editing');
+  renderCrumb();
+}
 
 /**
  * 会话切换后让文件面板跟随：同一个面板不能继续显示上一台主机的目录，
@@ -138,6 +220,7 @@ let loadSeq = 0;
 export function syncFilesSession() {
   const p = $('#filePanel');
   if (!p.classList.contains('open')) return;
+  if (crumbEditing) exitCrumbEdit();
   const s = sess();
   if (!s) {
     closeFiles();
@@ -156,22 +239,8 @@ function renderLoading() {
 function render() {
   const s = panelSess() || sess();
   $('#fpSub').textContent = `${s ? s.name + ' · ' : ''}${state.files.path}`;
-  // 面包屑
-  const crumb = $('#fpCrumb');
-  crumb.innerHTML = '';
-  const parts = state.files.path.split('/').filter(Boolean);
-  const mkCrumb = (label, path) => {
-    const b = h('button', '', esc(label));
-    b.addEventListener('click', () => load(path || '/'));
-    return b;
-  };
-  crumb.appendChild(mkCrumb('/', '/'));
-  let acc = '';
-  parts.forEach((p) => {
-    acc += '/' + p;
-    crumb.appendChild(h('span', 'sep', '›'));
-    crumb.appendChild(mkCrumb(p, acc));
-  });
+  // 面包屑：层级可点击跳转，点击空白处切换为路径输入框
+  renderCrumb();
 
   const list = $('#fpList');
   if (!state.files.entries.length) {
@@ -214,6 +283,11 @@ function render() {
 /* ---------------- 工具栏 ---------------- */
 export function initFiles() {
   $('#fpClose').addEventListener('click', closeFiles);
+  // 点击面包屑空白处（非层级按钮）进入地址编辑态。
+  $('#fpCrumb').addEventListener('click', (ev) => {
+    if (crumbEditing || ev.target.closest('button')) return;
+    enterCrumbEdit();
+  });
   initResizer();
   initTransferQueue();
   $('#fpUp').addEventListener('click', () => {

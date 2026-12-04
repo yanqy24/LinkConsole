@@ -119,6 +119,24 @@ impl Default for QuickCmd {
 /// 终端设置由前端定义结构，后端透传存储
 pub type SettingsValue = serde_json::Value;
 
+/// 一条命令执行记录：cmd 为命令原文，at 为执行时刻（Unix 毫秒）。
+/// 逐条保存而非只存聚合计数，才能按「近 30 天」滑动窗口正确淘汰过期数据。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CommandLogEntry {
+    pub cmd: String,
+    pub at: i64,
+}
+
+impl Default for CommandLogEntry {
+    fn default() -> Self {
+        Self {
+            cmd: String::new(),
+            at: 0,
+        }
+    }
+}
+
 /// 应用配置（持久化到 %APPDATA%/com.linkconsole.app/linkconsole.json）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -130,6 +148,9 @@ pub struct AppConfig {
     /// 历史命令（前端只保留最近 20 条）
     #[serde(default)]
     pub history: Vec<String>,
+    /// 命令执行统计（前端只保留近 30 天、最多 2000 条）
+    #[serde(default)]
+    pub command_log: Vec<CommandLogEntry>,
     pub settings: SettingsValue,
 }
 
@@ -143,6 +164,7 @@ impl Default for AppConfig {
             proxies: vec![],
             quick_commands: vec![],
             history: vec![],
+            command_log: vec![],
             settings: serde_json::json!({
                 "theme": "dark",
                 "pure": true,
@@ -154,6 +176,7 @@ impl Default for AppConfig {
                 "multiGuard": true,
                 "showQuickBar": true,
                 "showHistoryBar": true,
+                "showFrequentBar": true,
                 "filesWidth": 302,
                 "sessionsWidth": 246
             }),

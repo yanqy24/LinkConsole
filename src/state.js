@@ -3,6 +3,11 @@ import { invoke } from './api.js';
 /** 历史命令保留条数：内存与持久化都只留最近 20 条 */
 export const HISTORY_MAX = 20;
 
+/** 命令执行统计：只保留近 30 天，逐条记录上限 2000 条，常用命令取 Top 10 */
+export const COMMAND_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+export const COMMAND_LOG_MAX = 2000;
+export const FREQUENT_TOP_N = 10;
+
 export const DEFAULT_SETTINGS = {
   theme: 'dark',
   pure: true,
@@ -14,6 +19,7 @@ export const DEFAULT_SETTINGS = {
   multiGuard: true,     // 多控拦截不适合广播的命令（全屏/二次交互/输出不稳定）
   showQuickBar: true,   // 底部快捷命令栏
   showHistoryBar: true, // 底部历史命令栏
+  showFrequentBar: true,// 底部常用命令栏（近 30 天高频 Top 10）
   showSessionPreview: true, // 工作台会话卡片预览窗
   autoReconnect: true,  // 断线后自动重连
   restoreCwd: true,     // 重连后恢复原工作目录
@@ -36,6 +42,7 @@ export const state = {
   collapsedGroups: new Set(),
   collapsedCols: new Set(),
   history: [],           // 用户输入的命令历史
+  commandLog: [],        // 近 30 天命令执行记录 { cmd, at }
   files: { open: false, path: '/', entries: [], loading: false, sid: null },
   started: Date.now()
 };
@@ -91,8 +98,8 @@ function sanitizeSettings(raw) {
   s.theme = s.theme === 'light' ? 'light' : 'dark';
   s.prefixMode = s.prefixMode === 'ip' ? 'ip' : 'name';
   s.material = ['auto', 'acrylic', 'solid'].includes(s.material) ? s.material : 'auto';
-  for (const k of ['pure', 'multiGuard', 'showQuickBar', 'showHistoryBar', 'showSessionPreview',
-    'autoReconnect', 'restoreCwd', 'reconnectHint']) {
+  for (const k of ['pure', 'multiGuard', 'showQuickBar', 'showHistoryBar', 'showFrequentBar',
+    'showSessionPreview', 'autoReconnect', 'restoreCwd', 'reconnectHint']) {
     s[k] = typeof s[k] === 'boolean' ? s[k] : DEFAULT_SETTINGS[k];
   }
   return s;
@@ -130,10 +137,17 @@ export function loadConfig(cfg) {
   state.history = hist.filter((x) => typeof x === 'string' && x.trim()).slice(-HISTORY_MAX);
   if (state.history.length !== hist.length) dirty = true;
 
+  // 命令执行统计：启动即淘汰超过 30 天 / 非法 / 超限的记录
+  const rawLog = Array.isArray(cfg.commandLog) ? cfg.commandLog : [];
+  state.commandLog = cleanCommandLog(rawLog);
+  if (state.commandLog.length !== rawLog.length) dirty = true;
+
   if (dirty) persistSoon();
 }
 
 export function snapshotConfig() {
+  // 每次落盘前再清洗一次：磁盘上永远只有近 30 天的执行数据
+  state.commandLog = cleanCommandLog(state.commandLog);
   const demoGroups = new Set(state.servers.filter((s) => s.__demo).map((s) => s.group));
   return {
     servers: state.servers.filter((s) => !s.__demo),
@@ -141,6 +155,7 @@ export function snapshotConfig() {
     proxies: state.proxies,
     quickCommands: state.quickCommands,
     history: state.history.slice(-HISTORY_MAX),
+    commandLog: state.commandLog,
     settings: state.settings
   };
 }
@@ -149,10 +164,62 @@ export function snapshotConfig() {
 export function addHistory(line) {
   const c = String(line || '').replace(/[\r\n]+$/, '');
   if (!c.trim()) return;
+  recordCommand(c);   // 命令执行统计与历史同源，终端键入 / 输入行 / 多控广播都会经过这里
   state.history = state.history.filter((x) => x !== c);
   state.history.push(c);
   if (state.history.length > HISTORY_MAX) state.history = state.history.slice(-HISTORY_MAX);
   persistSoon();
+}
+
+/* ---------------- 命令执行统计（近 30 天 · 常用命令 Top 10） ---------------- */
+
+/** 清洗记录：丢弃过期 / 未来 / 非法 / 超长 / 超限的数据，返回新数组 */
+export function cleanCommandLog(log, now = Date.now()) {
+  const floor = now - COMMAND_WINDOW_MS;
+  const out = [];
+  for (const e of Array.isArray(log) ? log : []) {
+    if (!e || typeof e !== 'object') continue;
+    const at = Number(e.at);
+    const cmd = typeof e.cmd === 'string' ? e.cmd.trim() : '';
+    if (!cmd || cmd.length > 500) continue;
+    if (!Number.isFinite(at) || at < floor || at > now + 60000) continue;
+    out.push({ cmd, at: Math.round(at) });
+  }
+  return out.slice(-COMMAND_LOG_MAX);
+}
+
+/** 记录一次命令执行：按次数累计，不做命令去重 */
+export function recordCommand(line) {
+  const cmd = String(line || '').trim();
+  if (!cmd || cmd.length > 500) return;
+  state.commandLog = cleanCommandLog(state.commandLog);
+  state.commandLog.push({ cmd, at: Date.now() });
+  if (state.commandLog.length > COMMAND_LOG_MAX) {
+    state.commandLog = state.commandLog.slice(-COMMAND_LOG_MAX);
+  }
+  persistSoon();
+}
+
+/** 近 30 天执行频次 Top N；次数相同则最近执行的在前，再按命令文本稳定排序 */
+export function topCommands(limit = FREQUENT_TOP_N) {
+  const map = new Map();
+  for (const e of cleanCommandLog(state.commandLog)) {
+    const cur = map.get(e.cmd);
+    if (cur) { cur.count++; if (e.at > cur.last) cur.last = e.at; }
+    else map.set(e.cmd, { cmd: e.cmd, count: 1, last: e.at });
+  }
+  return [...map.values()]
+    .sort((a, b) => b.count - a.count || b.last - a.last || a.cmd.localeCompare(b.cmd))
+    .slice(0, Math.max(0, limit));
+}
+
+/** 右键「从常用命令中移除」：清掉该命令的全部统计记录 */
+export function forgetCommand(cmd) {
+  const c = String(cmd || '').trim();
+  if (!c) return;
+  const before = state.commandLog.length;
+  state.commandLog = state.commandLog.filter((e) => e.cmd !== c);
+  if (state.commandLog.length !== before) persistSoon();
 }
 
 let saveTimer = null;

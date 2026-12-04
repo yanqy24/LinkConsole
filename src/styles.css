@@ -495,6 +495,11 @@ html[data-theme="light"] .tl mark{background:rgba(255,200,60,.55)}
 .chip.quick{border-color:rgba(91,140,255,.22);color:var(--accent-2)}
 .chip.quick:hover{background:var(--accent-soft)}
 .chip.add{color:var(--text-faint);border-style:dashed;padding:3px 7px}
+/* 常用命令：命令文本 + 近 30 天执行次数徽章 */
+.chip.freq{display:inline-flex;align-items:center;gap:6px}
+.chip.freq .freq-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.freq-n{flex:none;font-style:normal;font-size:9px;line-height:1.5;padding:0 5px;border-radius:8px;
+  background:var(--accent-soft);color:var(--accent-2);border:1px solid var(--accent-line)}
 
 /* input */
 .input-row{display:flex;align-items:center;gap:8px;height:42px;padding:0 10px 0 12px}

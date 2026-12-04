@@ -51,6 +51,8 @@ export async function settingsModal() {
     `<span id="setQuickBar">${switchHTML(s.showQuickBar !== false)}</span></div>` +
     '<div class="row"><div class="r-label"><div class="r-title">显示历史命令栏</div><div class="r-desc">保留最近 20 条执行过的命令，重启后仍在；关闭后仍可用 ↑ / ↓ 翻阅</div></div>' +
     `<span id="setHistBar">${switchHTML(s.showHistoryBar !== false)}</span></div>` +
+    '<div class="row"><div class="r-label"><div class="r-title">显示常用命令栏</div><div class="r-desc">按近 30 天执行频次展示 Top 10；右键标签可快速添加到快捷命令</div></div>' +
+    `<span id="setFrequentBar">${switchHTML(s.showFrequentBar !== false)}</span></div>` +
     '</div>' +
 
     /* 会话 */
@@ -135,6 +137,7 @@ export async function settingsModal() {
   toggleSwitch('#setReconnectHint', 'reconnectHint');
   toggleSwitch('#setQuickBar', 'showQuickBar');
   toggleSwitch('#setHistBar', 'showHistoryBar');
+  toggleSwitch('#setFrequentBar', 'showFrequentBar');
   toggleSwitch('#setSessionPreview', 'showSessionPreview', () => {
     import('./sessions.js').then((m) => m.renderSessionList());
   });

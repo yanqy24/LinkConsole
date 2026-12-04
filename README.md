@@ -36,6 +36,7 @@ LinkConsole 是一个用 **Rust + Tauri 2 + xterm.js** 构建的 Windows 桌面�
 - **命令回显**：卡片顶部显示该会话最后执行的命令。
 - **单终端专注**：右侧主终端是完整的 xterm.js 终端，256 色 / True Color、5000 行滚动缓冲、正则搜索、Tab 补全；点击任意卡片即切换主终端，会话不断线、内容不丢失。
 - **会话管理**：卡片显示名称、所属分组、IP 与连接状态；同一主机多会话自动编号 `Web01[0]`、`Web01[1]`；偏好设置中可关闭卡片预览以获得紧凑列表；连接握手期间可直接关闭卡片取消连接，后端不残留已建立的 shell。
+- **底部命令栏**：快捷命令（点击即执行）、历史命令（最近 20 条）、常用命令（近 30 天执行频次 Top 10）三栏各自可在设置中开关；常用命令标签右键可一键添加到快捷命令。命令执行记录只保留近 30 天。
 
 ### 多控模式 —— 指令多机并发执行，聚合输出来源清晰
 
@@ -172,7 +173,7 @@ npm run tauri build          # 产物：src-tauri/target/release/linkconsole.exe
 
 | 内容                                | 路径                                                |
 | --------------------------------- | ------------------------------------------------- |
-| 配置（主机 / 分组 / 代理 / 快捷命令 / 历史 / 设置） | `%APPDATA%\com.linkconsole.app\linkconsole.json`  |
+| 配置（主机 / 分组 / 代理 / 快捷命令 / 历史 / 命令统计 / 设置） | `%APPDATA%\com.linkconsole.app\linkconsole.json`  |
 | 主机密钥指纹库（OpenSSH 格式）               | `%APPDATA%\com.linkconsole.app\known_hosts`       |
 | 运行日志（> 1 MiB 自动重建）                | `%LOCALAPPDATA%\LinkConsole\logs\linkconsole.log` |
 
@@ -189,14 +190,14 @@ LinkConsole/
 ├── src/                       # 前端（原生 ES Module）
 │   ├── main.js                # 入口：配置加载、事件装配、演示参数
 │   ├── api.js                 # Tauri IPC 桥接（浏览器下退化为 mock 后端）
-│   ├── state.js               # 全局状态与配置持久化、旧数据迁移
+│   ├── state.js               # 全局状态与配置持久化、命令执行统计、旧数据迁移
 │   ├── term.js                # xterm 宿主管理、主题、缩略图渲染、重排
 │   ├── sessions.js            # 会话生命周期、会话卡片、断线自动重连
 │   ├── multi.js               # 多控聚合、前缀、过滤、广播
 │   ├── cwd.js                 # 远端当前目录跟踪（命令预测 / 提示符 / OSC 7）
 │   ├── servers.js             # 服务器树、主机与代理管理
 │   ├── files.js               # SFTP 文件面板、拖拽传输、可拖拽调宽
-│   ├── workspace.js           # 状态栏、快捷命令栏、输入行、搜索、快捷键
+│   ├── workspace.js           # 状态栏、快捷/历史/常用命令栏、输入行、搜索、快捷键
 │   ├── settings.js            # 偏好设置 / 关于
 │   ├── ui.js                  # 统一菜单与弹窗组件
 │   ├── window.js              # 自定义标题栏与窗口控制

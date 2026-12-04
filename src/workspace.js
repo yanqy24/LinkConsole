@@ -1,7 +1,7 @@
 /**
  * 主工作区：状态栏 / 快捷命令栏 / 命令输入行 / 模式切换 / 主题 / 搜索 / 菜单
  */
-import { state, byId, byServer, active, getServer, persistSoon, persist, addHistory, HISTORY_MAX } from './state.js';
+import { state, byId, byServer, active, getServer, persistSoon, persist, addHistory, topCommands, forgetCommand, HISTORY_MAX } from './state.js';
 import { invoke } from './api.js';
 import { $, $$, h, esc, toast, openCtx, menuIcon, fmtSize } from './ui.js';
 import { xtermTheme, applyTermSettings } from './term.js';
@@ -83,18 +83,21 @@ export async function copyCd(sess) {
   return ok;
 }
 
-/* ---------------- 快捷 / 历史命令栏 ----------------
-   两栏独立成行，是否展示由设置里的 showQuickBar / showHistoryBar 控制；
-   两者都关闭时整块隐藏，主终端获得更多垂直空间。
+/* ---------------- 快捷 / 历史 / 常用命令栏 ----------------
+   三栏独立成行，顺序为 快捷 → 历史 → 常用；是否展示由设置里的
+   showQuickBar / showHistoryBar / showFrequentBar 控制；
+   三者都关闭时整块隐藏，主终端获得更多垂直空间。
    ------------------------------------------------ */
 export function renderPalette() {
   const stack = $('#palette');
   if (!stack) return;
   const showQuick = state.settings.showQuickBar !== false;
   const showHist = state.settings.showHistoryBar !== false;
-  stack.hidden = !showQuick && !showHist;
+  const showFreq = state.settings.showFrequentBar !== false;
+  stack.hidden = !showQuick && !showHist && !showFreq;
   renderQuickRow(showQuick);
   renderHistoryRow(showHist);
+  renderFrequentRow(showFreq);
 }
 
 function palLabel(icon, text) {
@@ -174,6 +177,61 @@ function renderHistoryRow(show) {
     });
     row.appendChild(b);
   });
+}
+
+/* ---------------- 常用命令栏：近 30 天执行频次 Top 10 ---------------- */
+function renderFrequentRow(show) {
+  const row = $('#paletteFrequent');
+  if (!row) return;
+  row.hidden = !show;
+  row.innerHTML = '';
+  if (!show) return;
+
+  const label = palLabel('sort', '常用');
+  label.dataset.tip = '常用命令|近 30 天执行频次最高的 10 条命令';
+  row.appendChild(label);
+  const top = topCommands();
+  if (!top.length) {
+    row.appendChild(h('span', 'pal-hint', '近 30 天暂无命令执行记录'));
+    return;
+  }
+  top.forEach(({ cmd, count }) => {
+    // 徽章显示调用次数；命令原文只在标签上，避免管道符被 tooltip 的「主|副」分隔符误解析
+    const b = h('button', 'chip freq',
+      `<span class="freq-t">${esc(cmd)}</span><i class="freq-n">${count}</i>`);
+    b.dataset.tip = `常用命令|近 30 天 ${count} 次 · 点击执行，右键可添加到快捷命令`;
+    b.addEventListener('click', () => sendCommand(cmd));
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openCtx(e.clientX, e.clientY, [
+        { title: '常用命令', sub: `${cmd} · 近 30 天 ${count} 次`, icon: 'sort' },
+        { label: '立即执行', icon: 'terminal', act: () => sendCommand(cmd) },
+        { label: '填回输入框', icon: 'pencil', act: () => { const inp = $('#cmdInput'); inp.value = cmd; inp.focus(); } },
+        { sep: true },
+        { label: '添加到快捷命令', icon: 'plus', act: () => addFrequentToQuick(cmd) },
+        {
+          label: '从常用命令中移除', icon: 'trash', danger: true,
+          act: () => { forgetCommand(cmd); renderPalette(); toast('已移除该命令的统计记录'); }
+        }
+      ]);
+    });
+    row.appendChild(b);
+  });
+}
+
+/** 右键快速添加：命令原文直接成为快捷命令，重名时不重复添加 */
+async function addFrequentToQuick(cmd) {
+  const c = String(cmd || '').trim();
+  if (!c) return;
+  if (state.quickCommands.some((q) => q.cmd === c)) {
+    toast('该命令已在快捷命令中', 'warn');
+    return;
+  }
+  const label = c.length > 28 ? c.slice(0, 27) + '…' : c;
+  state.quickCommands.push({ label, cmd: c });
+  await persist();
+  renderPalette();
+  toast(`已添加到快捷命令：${label}`, 'ok');
 }
 
 function quickCmdModal(index) {

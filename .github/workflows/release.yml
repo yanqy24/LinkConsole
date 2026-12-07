@@ -1,0 +1,160 @@
+name: Release v1.2.0
+
+# 由 tag 推送触发；也可在 Actions 页面手动重跑。
+# 四个产物分别由云端 Windows / macOS 构建，最后统一创建 Release。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+            ext: exe
+            out: LinkConsole-Setup-1.2.0-x64.exe
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            bundle: nsis
+            ext: exe
+            out: LinkConsole-Setup-1.2.0-arm64.exe
+          # macOS 统一用 Apple Silicon runner：arm64 原生、x64 交叉编译，
+          # 避免依赖可能已下线的 Intel runner 标签。
+          - os: macos-14
+            target: x86_64-apple-darwin
+            bundle: dmg
+            ext: dmg
+            out: LinkConsole-1.2.0-x64.dmg
+          - os: macos-14
+            target: aarch64-apple-darwin
+            bundle: dmg
+            ext: dmg
+            out: LinkConsole-1.2.0-arm64.dmg
+    runs-on: ${{ matrix.os }}
+    env:
+      BUNDLE: ${{ matrix.bundle }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # 版本号与打包目标仅在工作区内临时改写，不提交回仓库；
+      # 保证四个产物的版本元数据统一为 1.2.0。
+      - name: Patch version and bundle target
+        shell: bash
+        run: |
+          node --input-type=commonjs <<'JS'
+          const fs = require('fs');
+          const OLD = '1.1.0', NEW = '1.2.0';
+          function repFirstN(file, old, val, n) {
+            let s = fs.readFileSync(file, 'utf8');
+            const rx = new RegExp(old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+            let count = 0;
+            s = s.replace(rx, (m) => (++count <= n ? val : m));
+            if (count < n) throw new Error(`${file}: expected ${n} matches, got ${count}`);
+            fs.writeFileSync(file, s);
+          }
+          repFirstN('package.json', '"version": "1.1.0"', '"version": "1.2.0"', 1);
+          repFirstN('package-lock.json', '"version": "1.1.0"', '"version": "1.2.0"', 2);
+          repFirstN('src-tauri/tauri.conf.json', '"version": "1.1.0"', '"version": "1.2.0"', 1);
+          repFirstN('src-tauri/Cargo.toml', 'version = "1.1.0"', 'version = "1.2.0"', 1);
+          repFirstN('index.html', 'id="aboutVersion">1.1.0<', 'id="aboutVersion">1.2.0<', 1);
+          repFirstN('src/api.js', "'1.1.0 (browser demo)'", "'1.2.0 (browser demo)'", 1);
+          repFirstN('src/settings.js', "version: '1.1.0'", "version: '1.2.0'", 2);
+          let lock = fs.readFileSync('src-tauri/Cargo.lock', 'utf8');
+          lock = lock.replace(/(name = "linkconsole"\r?\nversion = ")1\.1\.0(")/, '$1' + NEW + '$2');
+          fs.writeFileSync('src-tauri/Cargo.lock', lock);
+
+          const conf = 'src-tauri/tauri.conf.json';
+          const d = JSON.parse(fs.readFileSync(conf, 'utf8'));
+          d.bundle.targets = [process.env.BUNDLE];
+          if (process.env.BUNDLE === 'dmg') {
+            d.bundle.icon = ['icons/32x32.png', 'icons/128x128.png', 'icons/128x128@2x.png', 'icons/icon.icns'];
+          }
+          fs.writeFileSync(conf, JSON.stringify(d, null, 2) + '\n');
+          console.log('patched ->', NEW, 'bundle ->', process.env.BUNDLE);
+          JS
+
+      # macOS 打 .app/.dmg 需要 icon.icns，仓库里只带了 png/ico。
+      - name: Generate macOS icon
+        if: env.BUNDLE == 'dmg'
+        run: npx tauri icon src-tauri/icons/icon.png
+
+      - name: Build
+        run: npm run tauri build -- --target ${{ matrix.target }}
+
+      - name: Rename artifact
+        shell: bash
+        run: |
+          set -e
+          SRC=$(find "src-tauri/target/${{ matrix.target }}/release/bundle" -type f -name "*.${{ matrix.ext }}" | head -1)
+          test -n "$SRC" || { echo "no ${{ matrix.ext }} bundle found"; find src-tauri/target -maxdepth 5 -type f | head -40; exit 1; }
+          mkdir -p dist
+          cp "$SRC" "dist/${{ matrix.out }}"
+          ls -lh "dist/${{ matrix.out }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.target }}
+          path: dist/${{ matrix.out }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify four assets
+        shell: bash
+        run: |
+          set -e
+          ls -lh dist/
+          for f in \
+            LinkConsole-Setup-1.2.0-x64.exe \
+            LinkConsole-Setup-1.2.0-arm64.exe \
+            LinkConsole-1.2.0-x64.dmg \
+            LinkConsole-1.2.0-arm64.dmg; do
+            test -s "dist/$f" || { echo "missing: $f"; exit 1; }
+          done
+          echo "all four assets present"
+
+      - name: Create / update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.2.0
+          name: v1.2.0
+          body_path: docs/RELEASE_NOTES_v1.2.0.md
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -37,6 +37,7 @@ export const state = {
   settings: { ...DEFAULT_SETTINGS },
   sessions: [],          // { id, serverId, index, name, ip, user, port, status, cwd, unread, host, splitter }
   activeId: null,
+  completionBaseId: null,// 运行时解析出的补全基准会话 id（不落盘）
   multiSelected: [],     // serverId[]
   multiFilter: 'all',
   collapsedGroups: new Set(),
@@ -98,6 +99,7 @@ function sanitizeSettings(raw) {
   s.theme = s.theme === 'light' ? 'light' : 'dark';
   s.prefixMode = s.prefixMode === 'ip' ? 'ip' : 'name';
   s.material = ['auto', 'acrylic', 'solid'].includes(s.material) ? s.material : 'auto';
+  delete s.completionBase;   // 旧版本设置项已移除，加载时顺手清掉磁盘残留
   for (const k of ['pure', 'multiGuard', 'showQuickBar', 'showHistoryBar', 'showFrequentBar',
     'showSessionPreview', 'autoReconnect', 'restoreCwd', 'reconnectHint']) {
     s[k] = typeof s[k] === 'boolean' ? s[k] : DEFAULT_SETTINGS[k];

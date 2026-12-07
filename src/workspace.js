@@ -1,7 +1,7 @@
 /**
  * 主工作区：状态栏 / 快捷命令栏 / 命令输入行 / 模式切换 / 主题 / 搜索 / 菜单
  */
-import { state, byId, byServer, active, getServer, persistSoon, persist, addHistory, topCommands, forgetCommand, HISTORY_MAX } from './state.js';
+import { state, byServer, active, getServer, persistSoon, persist, addHistory, topCommands, forgetCommand, HISTORY_MAX } from './state.js';
 import { invoke } from './api.js';
 import { $, $$, h, esc, toast, openCtx, menuIcon, fmtSize } from './ui.js';
 import { xtermTheme, applyTermSettings } from './term.js';
@@ -285,16 +285,22 @@ function pushHistoryLocal(line) {
 }
 
 export function renderInputPrompt() {
+  // 基准变化（勾选 / 断线）时清掉旧候选与缓存，避免按旧主机补全
+  const prevBase = state.completionBaseId;
+  const base = completionBase();
+  if (state.mode === 'multi' && prevBase !== state.completionBaseId) onCompletionContextChanged();
+
   const p = $('#inputPrompt');
   if (state.mode === 'multi') {
     const n = state.multiSelected.length;
     p.className = 'prompt multi';
     p.innerHTML = `<span class="pp">❯ 广播</span><span>${n ? n + ' 台服务器' : '未选择'}</span>`;
-    $('#cmdInput').placeholder = '输入命令，Enter 并发执行到所有已选服务器';
+    $('#cmdInput').placeholder = base
+      ? `输入命令，Enter 并发执行 · Tab 按 ${base.name} 的目录补全`
+      : '输入命令，Enter 并发执行 · 勾选服务器后可用 Tab 补全路径';
   } else {
-    const s = active();
     p.className = 'prompt';
-    p.innerHTML = s ? `<span class="pp">${esc(s.user)}@${esc(s.name)}</span><span>${esc(s.cwd || '/')}</span>` : '<span>—</span>';
+    p.innerHTML = base ? `<span class="pp">${esc(base.user)}@${esc(base.name)}</span><span>${esc(base.cwd || '/')}</span>` : '<span>—</span>';
     $('#cmdInput').placeholder = '输入命令，Enter 执行 · 终端内可直接输入，Tab 由远程 shell 补全';
   }
 }
@@ -302,6 +308,7 @@ export function renderInputPrompt() {
 /* ---------------- 模式切换 ---------------- */
 export function switchMode(mode) {
   if (state.mode === mode) return;
+  onCompletionContextChanged();   // 清掉按旧基准查出的候选与缓存
   state.mode = mode;
   state.multiFocus = null;
   document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.mode === mode));
@@ -387,7 +394,10 @@ export function showComplete(items, opt = {}) {
   cpTokenStart = opt.tokenStart || 0;
   cpHl = opt.hl ?? '';
   const hl = rxesc(cpHl);
-  pop.innerHTML = items.map((it, i) =>
+  const baseRow = opt.baseLabel
+    ? `<div class="cp-base">依据 <b>${esc(opt.baseLabel)}</b> · 其余主机仅供参考</div>`
+    : '';
+  pop.innerHTML = baseRow + items.map((it, i) =>
     `<div class="cp-item${i === cpIndex ? ' sel' : ''}" data-i="${i}">` +
     `<span class="cp-ico">${i === cpIndex ? '▸' : '·'}</span>` +
     `<span>${hl ? esc(it.label).replace(new RegExp('^(' + hl + ')', 'i'), '<b>$1</b>') : esc(it.label)}</span>` +
@@ -454,17 +464,64 @@ function historyNav(dir) {
 }
 
 /* ---------------- 远程路径补全（cd /var/lo<Tab> → /var/log/） ---------------- */
-const dirCache = new Map();          // path -> { at, entries }
+
+/** 决定「路径补全查哪台机器」：
+    工作台 → 当前激活会话；
+    多控   → 按 multiSelected 勾选顺序，取第一台有已连接会话的主机
+             （与 broadcast() 的目标顺序完全同口径：只勾一台就是这台，
+              勾多台就是勾选顺序第一台）；
+    都不可用 → null，退回命令位本地候选。
+    纯只读查询：走独立 SFTP 通道，不向 PTY 写任何字符、不产生终端回显。 */
+export function completionBase() {
+  let s = null;
+  if (state.mode !== 'multi') {
+    s = active();
+  } else {
+    for (const sid of state.multiSelected) {
+      s = byServer(sid).find((x) => x.status === 'open') || null;
+      if (s) break;
+    }
+  }
+  state.completionBaseId = s ? s.id : null;
+  return s;
+}
+
+/** 基准变化（切模式 / 勾选 / 断线）时清掉旧候选与缓存 */
+export function onCompletionContextChanged() {
+  hideComplete();
+  invalidateDirCache();
+}
+
+const dirCache = new Map();          // sessionId::path -> { at, entries }
+const dirPending = new Map();        // 同键 in-flight 去重，避免 Tab 连击并发开多个 SFTP 通道
 const DIR_CACHE_TTL = 8000;
 export function invalidateDirCache() { dirCache.clear(); }
 
+let lastFailToast = 0;
+function warnCompleteFail(e) {
+  const now = Date.now();
+  if (now - lastFailToast < 4000) return;   // 同一次连击只提示一次
+  lastFailToast = now;
+  const msg = (e && e.message) || String(e || '无法读取远程目录');
+  toast('目录补全失败：' + msg.slice(0, 80), 'warn');
+}
+
 function listRemoteDir(sess, path) {
-  const hit = dirCache.get(path);
+  const key = sess.id + '::' + path;
+  const hit = dirCache.get(key);
   const now = Date.now();
   if (hit && now - hit.at < DIR_CACHE_TTL) return Promise.resolve(hit.entries);
-  return invoke('sftp_list', { sessionId: sess.id, path })
-    .then((entries) => { dirCache.set(path, { at: now, entries: entries || [] }); return entries || []; })
-    .catch(() => []);
+  const pending = dirPending.get(key);
+  if (pending) return pending;
+  const p = invoke('sftp_list', { sessionId: sess.id, path })
+    .then((entries) => {
+      dirCache.set(key, { at: Date.now(), entries: entries || [] });
+      return entries || [];
+    })
+    .catch((e) => { warnCompleteFail(e); return []; })
+    .finally(() => dirPending.delete(key));
+  dirPending.set(key, p);
+  return p;
 }
 
 /** 把用户输入的路径片段（~/x、/a/b、相对目录）解析为绝对目录 */
@@ -490,7 +547,7 @@ function lastToken(v) {
 export async function queryComplete(input) {
   const { token, start } = lastToken(input);
   const atCommand = input.slice(0, start).trim() === '';
-  const s = state.mode === 'multi' ? null : active();
+  const s = completionBase();
 
   // 参数位 + 已连接会话：远程路径补全（绝对 / 相对 / ~ 均支持）
   if (!atCommand && s && s.status === 'open') {
@@ -511,7 +568,10 @@ export async function queryComplete(input) {
         const val = dirPart + e.name + (e.is_dir ? '/' : '');
         return { label: val, value: val, desc: e.is_dir ? '目录' : fmtSize(e.size) };
       });
-    return { items, tokenReplace: true, tokenStart: start, hl: frag };
+    return {
+      items, tokenReplace: true, tokenStart: start, hl: frag,
+      baseLabel: state.mode === 'multi' ? (s.name || '第一台主机') : ''
+    };
   }
 
   // 命令位：本地命令池 + 历史 + 快捷命令
@@ -767,7 +827,7 @@ function shortcutsModal() {
     const rows = [
       ['Ctrl + N', '新建主机'], ['Ctrl + T', '为当前主机新建会话'], ['Ctrl + B', '打开 / 关闭文件面板'],
       ['Ctrl + ,', '偏好设置'], ['Ctrl + Shift + M', '切换 工作台 / 多控 模式'], ['Shift + 点击', '多控模式连选服务器'],
-      ['Tab', '输入框内呼出补全 · 终端内发送给远程 shell'], ['Ctrl + C', '终端内 = 中断信号（无法复制）'],
+      ['Tab', '输入框：呼出补全（多控按第一台主机目录）· 终端内：发送给远程 shell'], ['Ctrl + C', '终端内 = 中断信号（无法复制）'],
       ['选中右键', '复制选中文本'], ['双击主机', '快速新建会话']
     ];
     openModal(

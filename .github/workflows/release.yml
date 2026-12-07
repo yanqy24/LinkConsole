@@ -27,14 +27,14 @@ jobs:
             bundle: nsis
             ext: exe
             out: LinkConsole-Setup-1.2.0-arm64.exe
-          # macOS 统一用 Apple Silicon runner：arm64 原生、x64 交叉编译，
-          # 避免依赖可能已下线的 Intel runner 标签。
-          - os: macos-14
+          # macOS 用当前有效的原生 runner：Intel 出 x64、Apple Silicon 出 arm64
+          # （macos-14 已下线，会报 "configuration ... is not supported"）
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             bundle: dmg
             ext: dmg
             out: LinkConsole-1.2.0-x64.dmg
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             bundle: dmg
             ext: dmg
@@ -89,6 +89,14 @@ jobs:
           d.bundle.targets = [process.env.BUNDLE];
           if (process.env.BUNDLE === 'dmg') {
             d.bundle.icon = ['icons/32x32.png', 'icons/128x128.png', 'icons/128x128@2x.png', 'icons/icon.icns'];
+            // webview2-com / windows-core 依赖 Windows COM 绑定，macOS 上无法编译。
+            // desktop.rs 对它们的引用已被 #[cfg(windows)] 隔离，因此在 macOS 构建时
+            // 把这两个依赖移到 Windows 专属 target 段（仅改工作区，不提交）。
+            let cargo = fs.readFileSync('src-tauri/Cargo.toml', 'utf8');
+            cargo = cargo.replace(/^webview2-com = "0\.39"\r?\n/m, '')
+                         .replace(/^windows-core = "0\.62"\r?\n/m, '');
+            cargo += "\n[target.'cfg(windows)'.dependencies]\nwebview2-com = \"0.39\"\nwindows-core = \"0.62\"\n";
+            fs.writeFileSync('src-tauri/Cargo.toml', cargo);
           }
           fs.writeFileSync(conf, JSON.stringify(d, null, 2) + '\n');
           console.log('patched ->', NEW, 'bundle ->', process.env.BUNDLE);

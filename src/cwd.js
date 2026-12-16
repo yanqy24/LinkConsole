@@ -16,7 +16,6 @@
  */
 import { state } from './state.js';
 import { renderStatus, renderInputPrompt } from './workspace.js';
-import { invoke } from './api.js';
 
 function homeOf(sess) {
   return sess.user === 'root' ? '/root' : `/home/${sess.user || 'user'}`;
@@ -34,12 +33,6 @@ export function normalizeAbs(p) {
 }
 
 /** 取路径最后一段（根目录返回空串） */
-function baseName(p) {
-  const s = String(p || '').replace(/\/+$/, '');
-  if (!s || s === '/') return '';
-  return s.slice(s.lastIndexOf('/') + 1);
-}
-
 /** 唯一的路径拼接入口：base 与 rel 之间保证且只保证一个分隔符 */
 function joinPath(base, rel) {
   const b = String(base || '/').replace(/\/+$/, '') || '';
@@ -61,41 +54,11 @@ function resolveCwd(sess, target) {
 /**
  * 只作为触发校正的信号，不阻止写入（真正的 /application 目录校正后保持不变）。
  */
-function looksConcatenated(prev, next) {
-  if (!prev || prev === '/') return false;
-  const p = String(prev).replace(/\/+$/, '');
-  if (!p) return false;
-  return next.length > p.length && next.startsWith(p) && next[p.length] !== '/';
-}
-
-const verifyTimers = new Map();   // sessionId -> timeout
-const verifyAt = new Map();       // sessionId -> 上次校正时间
-const VERIFY_MIN_GAP = 1500;      // 同一会话两次校正的最小间隔
-const VERIFY_BASE_DELAY = 400;
-
 /**
  * 用独立 exec 通道跑一次 `pwd` 校准 cwd。
  * 只在「提示符与本地记录不一致」或「疑似缺斜杠」时触发，带防抖与限频，
  * 正常操作不会产生额外 SSH 通道。
  */
-function scheduleVerify(sess) {
-  if (!sess || !sess.id || sess.status !== 'open') return;
-  if (verifyTimers.has(sess.id)) return;
-  const gap = Date.now() - (verifyAt.get(sess.id) || 0);
-  const wait = Math.max(VERIFY_BASE_DELAY, VERIFY_MIN_GAP - gap);
-  const timer = setTimeout(async () => {
-    verifyTimers.delete(sess.id);
-    if (!sess || sess.status !== 'open') return;
-    verifyAt.set(sess.id, Date.now());
-    try {
-      const pwd = await invoke('probe_cwd', { sessionId: sess.id });
-      if (typeof pwd === 'string' && pwd.startsWith('/')) setCwd(sess, pwd, 'probe');
-    } catch (_) { /* 会话已断开等：忽略 */ }
-  }, wait);
-  verifyTimers.set(sess.id, timer);
-}
-
-/** 统一写入口：任何来源的目录变化都经这里落库并刷新 UI */
 export function setCwd(sess, value, source = 'event') {
   if (!sess) return false;
   const raw = String(value || '').trim();
@@ -103,9 +66,7 @@ export function setCwd(sess, value, source = 'event') {
   const next = raw.startsWith('/') ? normalizeAbs(raw) : joinPath(sess.cwd || homeOf(sess), raw);
   if (!next) return false;
 
-  // 疑似缺斜杠的脏路径：先落库保证 UI 立刻有反馈，同时异步 pwd 校正
-  if (source !== 'probe' && looksConcatenated(sess.cwd, next)) scheduleVerify(sess);
-
+  // cwd 仅接受来自 PTY/命令预测的状态，独立 exec 的 pwd 不代表交互 shell cwd。
   if (next === sess.cwd) return false;
   sess.cwd = next;
   if (state.activeId === sess.id) renderStatus();
@@ -253,5 +214,5 @@ export function noteOutput(sess, data) {
   }
   if (r.home) { setCwd(sess, homeOf(sess), 'prompt'); return; }
   if (r.rel) { setCwd(sess, joinPath(homeOf(sess), r.rel.slice(2)), 'prompt'); return; }
-  if (r.name && r.name !== baseName(sess.cwd)) scheduleVerify(sess);
+  // 短目录名无法可靠还原绝对路径，忽略该提示符信号。
 }

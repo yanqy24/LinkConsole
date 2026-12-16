@@ -183,7 +183,7 @@ export function cleanCommandLog(log, now = Date.now()) {
     if (!e || typeof e !== 'object') continue;
     const at = Number(e.at);
     const cmd = typeof e.cmd === 'string' ? e.cmd.trim() : '';
-    if (!cmd || cmd.length > 500) continue;
+    if (cmd.length < 5 || cmd.length > 500) continue;
     if (!Number.isFinite(at) || at < floor || at > now + 60000) continue;
     out.push({ cmd, at: Math.round(at) });
   }
@@ -193,7 +193,7 @@ export function cleanCommandLog(log, now = Date.now()) {
 /** 记录一次命令执行：按次数累计，不做命令去重 */
 export function recordCommand(line) {
   const cmd = String(line || '').trim();
-  if (!cmd || cmd.length > 500) return;
+  if (cmd.length < 5 || cmd.length > 500) return;
   state.commandLog = cleanCommandLog(state.commandLog);
   state.commandLog.push({ cmd, at: Date.now() });
   if (state.commandLog.length > COMMAND_LOG_MAX) {
